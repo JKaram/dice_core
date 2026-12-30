@@ -19,9 +19,11 @@ pub use error::{DiceComponent, DiceError};
 pub use model::RollResult;
 pub use parser::{DiceRequest, DiceTerm, dice_result};
 
-use rand::Rng;
+use rand::{Rng, RngExt};
 use rand_chacha::ChaCha20Rng;
 use rand_core::SeedableRng;
+
+const MAX_MODIFIER: i32 = 1_000_000;
 
 /// Rolls dice based on a dice notation expression.
 ///
@@ -49,6 +51,7 @@ use rand_core::SeedableRng;
 /// Returns `DiceError` if:
 /// - The expression syntax is invalid
 /// - Dice quantity or sides exceed limits (1000 dice max, 100 sides max)
+/// - The modifier is beyond ±1,000,000
 /// - Float values are used where integers are required
 /// - Quantity or sides are below 1
 pub fn roll(expression: &str) -> Result<RollResult, DiceError> {
@@ -86,17 +89,17 @@ pub fn roll_with_seed(expression: &str, seed: [u8; 32]) -> Result<RollResult, Di
 }
 
 fn parse_and_validate(expression: &str) -> Result<DiceRequest, DiceError> {
-    let (remaining, request) = dice_result(expression)
+    let (remaining, request) = dice_result(expression.trim_end())
         .map_err(|e| DiceError::InvalidFormat(format!("Syntax error: {}", e)))?;
 
-    validate_remaining(&remaining)?;
+    validate_remaining(remaining)?;
     validate_request(&request)?;
 
     Ok(request)
 }
 
 fn validate_request(request: &DiceRequest) -> Result<(), DiceError> {
-    let mut total_dice = 0;
+    let mut total_dice: i32 = 0;
 
     for term in &request.terms {
         if term.quantity.fract() != 0.0 {
@@ -106,10 +109,7 @@ fn validate_request(request: &DiceRequest) -> Result<(), DiceError> {
             ));
         }
         if term.sides.fract() != 0.0 {
-            return Err(DiceError::FloatParseError(
-                DiceComponent::Sides,
-                term.sides,
-            ));
+            return Err(DiceError::FloatParseError(DiceComponent::Sides, term.sides));
         }
 
         let quantity = term.quantity as i32;
@@ -125,17 +125,26 @@ fn validate_request(request: &DiceRequest) -> Result<(), DiceError> {
             return Err(DiceError::LimitExceeded(DiceComponent::Sides, sides));
         }
 
-        total_dice += quantity;
+        total_dice = total_dice.saturating_add(quantity);
     }
 
     if total_dice > 1000 {
-        return Err(DiceError::LimitExceeded(DiceComponent::Quantity, total_dice));
+        return Err(DiceError::LimitExceeded(
+            DiceComponent::Quantity,
+            total_dice,
+        ));
     }
 
     if request.modifier.fract() != 0.0 {
         return Err(DiceError::FloatParseError(
             DiceComponent::Modifier,
             request.modifier,
+        ));
+    }
+    if request.modifier.abs() > f64::from(MAX_MODIFIER) {
+        return Err(DiceError::LimitExceeded(
+            DiceComponent::Modifier,
+            request.modifier as i32,
         ));
     }
 
@@ -223,10 +232,16 @@ mod tests {
         assert!(result.is_ok());
 
         let result = roll("1001d6");
-        assert!(matches!(result, Err(DiceError::LimitExceeded(DiceComponent::Quantity, 1001))));
+        assert!(matches!(
+            result,
+            Err(DiceError::LimitExceeded(DiceComponent::Quantity, 1001))
+        ));
 
         let result = roll("500d6+501d4");
-        assert!(matches!(result, Err(DiceError::LimitExceeded(DiceComponent::Quantity, 1001))));
+        assert!(matches!(
+            result,
+            Err(DiceError::LimitExceeded(DiceComponent::Quantity, 1001))
+        ));
     }
 
     #[test]
@@ -420,6 +435,42 @@ mod tests {
         match result {
             Err(DiceError::BelowMinimum(DiceComponent::Sides, s)) => assert_eq!(s, 0),
             _ => panic!("Expected InvalidDieSize(0)"),
+        }
+    }
+
+    #[test]
+    fn test_total_dice_overflow_is_rejected() {
+        for expression in ["2147483647d6+1d6", "99999999999d6+99999999999d6"] {
+            assert!(matches!(
+                roll(expression),
+                Err(DiceError::LimitExceeded(DiceComponent::Quantity, i32::MAX))
+            ));
+        }
+    }
+
+    #[test]
+    fn test_modifier_limit() {
+        assert!(roll("1d6+1000000").is_ok());
+        assert!(roll("1d6-1000000").is_ok());
+
+        for expression in [
+            "1d6+1000001",
+            "1d6-1000001",
+            "1d6+99999999999",
+            "1d6-99999999999",
+            "1d6+1000000+1",
+        ] {
+            assert!(matches!(
+                roll(expression),
+                Err(DiceError::LimitExceeded(DiceComponent::Modifier, _))
+            ));
+        }
+    }
+
+    #[test]
+    fn test_trailing_whitespace_is_ignored() {
+        for expression in ["2d6 ", "2d6+5  ", " 2d6 + 1d4\t\n"] {
+            assert!(roll(expression).is_ok());
         }
     }
 }
