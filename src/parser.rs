@@ -1,9 +1,6 @@
 use nom::bytes::complete::tag;
-use nom::character::complete::one_of;
-use nom::combinator::map;
 use nom::multi::many0;
 use nom::number::complete::double;
-use nom::sequence::tuple;
 use nom::{IResult, Parser};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -24,7 +21,10 @@ fn parse_d(input: &str) -> IResult<&str, &str> {
 }
 
 fn ws(input: &str) -> IResult<&str, &str> {
-    let chars = input.chars().take_while(|c| c.is_whitespace()).collect::<String>();
+    let chars = input
+        .chars()
+        .take_while(|c| c.is_whitespace())
+        .collect::<String>();
     let len = chars.len();
     if len > 0 {
         Ok((&input[len..], &input[..len]))
@@ -35,12 +35,12 @@ fn ws(input: &str) -> IResult<&str, &str> {
 
 fn looks_like_dice(input: &str) -> bool {
     let trimmed = input.trim_start();
-    
+
     let first_char = trimmed.chars().next();
     if first_char == Some('d') || first_char == Some('D') {
         return true;
     }
-    
+
     let non_digit_pos = trimmed.find(|c: char| !c.is_ascii_digit() && !c.is_whitespace());
     if let Some(pos) = non_digit_pos {
         let c = trimmed.chars().nth(pos);
@@ -52,37 +52,36 @@ fn looks_like_dice(input: &str) -> bool {
 }
 
 fn parse_dice_term(input: &str) -> IResult<&str, (f64, f64)> {
-    let (remaining, (_, qty, _, _d, _, sides)) = tuple((
-        ws,
-        nom::combinator::opt(double),
-        ws,
-        parse_d,
-        ws,
-        double,
-    )).parse(input)?;
+    let (remaining, (_, qty, _, _d, _, sides)) =
+        (ws, nom::combinator::opt(double), ws, parse_d, ws, double).parse(input)?;
 
     Ok((remaining, (qty.unwrap_or(1.0), sides)))
 }
 
-fn parse_subsequent(input: &str) -> IResult<&str, (Option<(f64, f64, bool)>, Option<f64>)> {
+type SubsequentTerm = (Option<(f64, f64, bool)>, Option<f64>);
+
+fn parse_subsequent(input: &str) -> IResult<&str, SubsequentTerm> {
     let (input, _) = ws(input)?;
-    
+
     let sign_char = input.chars().next();
     if sign_char != Some('+') && sign_char != Some('-') {
-        return Err(nom::Err::Error(nom::error::Error::new(input, nom::error::ErrorKind::Char)));
+        return Err(nom::Err::Error(nom::error::Error::new(
+            input,
+            nom::error::ErrorKind::Char,
+        )));
     }
     let is_subtracted = sign_char == Some('-');
     let input = &input[1..];
-    
+
     let (input, _) = ws(input)?;
-    
+
     if looks_like_dice(input) {
         let (remaining, (qty, sides)) = parse_dice_term(input)?;
-        return Ok((remaining, (Some((qty, sides, is_subtracted)), None)));
+        Ok((remaining, (Some((qty, sides, is_subtracted)), None)))
     } else {
         let (remaining, val) = double.parse(input)?;
         let signed_val = if is_subtracted { -val } else { val };
-        return Ok((remaining, (None, Some(signed_val))));
+        Ok((remaining, (None, Some(signed_val))))
     }
 }
 
