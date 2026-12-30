@@ -2,8 +2,9 @@
 name = "dice_core"
 version = "0.1.1"
 edition = "2024"
+rust-version = "1.85"
 authors = ["JKaram"]
-description = "A robust library for parsing and rolling dice notation like '2d6+3'."
+description = "Parse and roll dice notation like 2d6+3."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/JKaram/dice_core"
 readme = "README.md"
