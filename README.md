@@ -108,7 +108,7 @@ The library uses a custom `DiceError` enum to handle parsing and validation fail
 
 * **`DiceError::InvalidFormat(String)`**: Returned when the parser cannot understand the syntax, or if there is trailing garbage after a valid expression.
 * **`DiceError::FloatParseError(DiceComponent, f64)`**: Returned when a decimal is used where an integer is required (quantity, sides, or modifiers).
-* **`DiceError::LimitExceeded(DiceComponent, i32)`**: Returned when a value exceeds the maximum allowed limit (Max Quantity: 1000, Max Sides: 100).
+* **`DiceError::LimitExceeded(DiceComponent, i32)`**: Returned when a value exceeds the maximum allowed limit (Max Quantity: 1000, Max Sides: 100, Max Modifier: ±1,000,000).
 * **`DiceError::BelowMinimum(DiceComponent, i32)`**: Returned when a value is too low (Quantity and Sides must be positive integers > 0).
 
 #### Invalid Examples
@@ -120,6 +120,7 @@ The library uses a custom `DiceError` enum to handle parsing and validation fail
 | `1d6+1.5` | `FloatParseError` | `Modifier` | Modifier cannot be a float. |
 | `1001d6` | `LimitExceeded` | `Quantity` | Quantity cannot exceed 1000. |
 | `1d101` | `LimitExceeded` | `Sides` | Die size cannot exceed 100. |
+| `1d6+1000001` | `LimitExceeded` | `Modifier` | Modifier cannot exceed ±1,000,000. |
 | `0d6` | `BelowMinimum` | `Quantity` | Quantity must be at least 1. |
 | `1d0` | `BelowMinimum` | `Sides` | Die size must be at least 1. |
 | `2d6 hello`| `InvalidFormat` | N/A | Expression contains trailing garbage. |
